@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: labbron
+      POSTGRES_USER: labbron
+      POSTGRES_PASSWORD: labbron-local
+    ports:
+      - "127.0.0.1:${LABBRON_DB_PORT:-5444}:5432"
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U labbron -d labbron"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  web:
+    image: labbron-web:local
+    build: .
+    ports:
+      - "127.0.0.1:${LABBRON_PORT:-5088}:8080"
+    environment:
+      ConnectionStrings__Lab: Host=db;Database=labbron;Username=labbron;Password=labbron-local
+    healthcheck:
+      test: ["CMD", "dotnet", "LabBron.dll", "--healthcheck"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  data:
