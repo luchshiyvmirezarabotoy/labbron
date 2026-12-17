@@ -33,7 +33,7 @@ function sessionFrom(response) {
   });
 }
 
-test('reservation conflict, roles, repair, notifications and administration', async () => {
+test('reservation conflict, roles, repair, notifications and administration', async (t) => {
   const home = await fetch(base);
   assert.equal(home.status, 200);
   assert.match(await home.text(), /ЛабБронь/);
@@ -76,6 +76,40 @@ test('reservation conflict, roles, repair, notifications and administration', as
     endsAt: new Date(start + 60 * 60 * 1000).toISOString(),
     purpose: 'Интеграционная проверка',
   };
+  await t.test('student cancels own reservation and frees the time slot', async () => {
+    const created = await first('bookings', booking);
+    assert.equal(created.status, 201);
+    const { id } = await created.json();
+    assert.equal((await first('bookings/' + id + '/cancel', {})).status, 200);
+    const dashboard = await (await first('dashboard')).json();
+    assert.equal(dashboard.bookings.find(row => row.id === id).status, 'cancelled');
+    const slots = await (await second('equipment/' + item.id + '/availability')).json();
+    assert.equal(slots.length, 0);
+  });
+
+  await t.test('staff records a normal return and equipment stays available', async () => {
+    const created = await second('bookings', booking);
+    assert.equal(created.status, 201);
+    const { id } = await created.json();
+    assert.equal((await staff('bookings/' + id + '/issue', {})).status, 200);
+    assert.equal((await staff('bookings/' + id + '/return', { damaged: false })).status, 200);
+    const dashboard = await (await second('dashboard')).json();
+    assert.equal(dashboard.bookings.find(row => row.id === id).status, 'returned');
+    assert.equal(dashboard.items.find(row => row.id === item.id).condition, 'ready');
+    const repairs = await (await staff('repairs')).json();
+    assert.ok(!repairs.some(row => row.equipmentId === item.id));
+  });
+
+  await t.test('staff opens and resolves a manual repair', async () => {
+    const created = await staff('repairs/open', { equipmentId: item.id, details: 'Плановое обслуживание' });
+    assert.equal(created.status, 200);
+    const { id } = await created.json();
+    assert.equal((await first('bookings', booking)).status, 409);
+    assert.equal((await staff('repairs/' + id + '/resolve', { resolution: 'Прибор проверен' })).status, 200);
+    const dashboard = await (await first('dashboard')).json();
+    assert.equal(dashboard.items.find(row => row.id === item.id).condition, 'ready');
+  });
+
   const earlier = await first('bookings', { ...booking, startsAt: new Date(start - 1000).toISOString() });
   assert.equal(earlier.status, 400);
   assert.match((await earlier.json()).message, /семь дней/);
